@@ -119,9 +119,6 @@ function loadImage() {
         animate();
     };
 
-    img.onerror = () => {
-    };
-
     img.src = PHOTO;
 }
 
@@ -218,40 +215,36 @@ function stopAnimation() {
 }
 
 
+// Guarda as partículas que já chegaram ao lugar
+const settled = document.createElement("canvas");
+const settledCtx = settled.getContext("2d");
+
+
 // DESENHAR PARTÍCULA
-function drawParticle(p, progress) {
+function drawParticle(target, p, progress) {
 
     const eased = 1 - Math.pow(1 - progress, 3);
 
-    const x = p.startX +
-        (p.targetX - p.startX) * eased;
+    const x = p.startX + (p.targetX - p.startX) * eased;
+    const y = p.startY + (p.targetY - p.startY) * eased;
 
-    const y = p.startY +
-        (p.targetY - p.startY) * eased;
-
-    const shade = Math.max(
-        0,
-        Math.min(255, p.tone + p.noise)
+    const value = Math.round(
+        Math.max(0, Math.min(255, p.tone + p.noise))
     );
 
-    const value = Math.round(shade);
-
-    ctx.strokeStyle =
+    target.strokeStyle =
         `rgba(${value},${value - Math.round(value * 0.025)},${value - Math.round(value * 0.07)},${p.opacity})`;
 
-    ctx.lineWidth = p.thickness;
-    ctx.lineCap = "round";
+    target.lineWidth = p.thickness;
+    target.lineCap = "round";
 
-    const x1 = x - Math.cos(p.angle) * p.length / 2;
-    const y1 = y - Math.sin(p.angle) * p.length / 2;
+    const dx = Math.cos(p.angle) * p.length / 2;
+    const dy = Math.sin(p.angle) * p.length / 2;
 
-    const x2 = x + Math.cos(p.angle) * p.length / 2;
-    const y2 = y + Math.sin(p.angle) * p.length / 2;
-
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    target.beginPath();
+    target.moveTo(x - dx, y - dy);
+    target.lineTo(x + dx, y + dy);
+    target.stroke();
 }
 
 
@@ -264,7 +257,10 @@ function animate() {
 
     running = true;
 
+    settled.width = canvas.width;
+    settled.height = canvas.height;
 
+    let pending = particles;
     const startTime = performance.now();
     let lastFrame = 0;
 
@@ -277,37 +273,35 @@ function animate() {
             lastFrame = now;
 
             const elapsed = now - startTime;
+            const moving = [];
+            const next = [];
+
+            for (const p of pending) {
+
+                const progress = (elapsed - p.delay) / PARTICLE_TIME;
+
+                if (progress >= 1) {
+                    // Desenhada uma única vez
+                    drawParticle(settledCtx, p, 1);
+                    continue;
+                }
+
+                if (progress >= 0) moving.push([p, progress]);
+
+                next.push(p);
+            }
+
+            pending = next;
 
             ctx.fillStyle = "#000";
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            for (const p of particles) {
-
-                const localTime = elapsed - p.delay;
-
-                if (localTime < 0) continue;
-
-                const progress = Math.min(
-                    1,
-                    localTime / PARTICLE_TIME
-                );
-
-                drawParticle(p, progress);
+            ctx.drawImage(settled, 0, 0);
+            for (const [p, progress] of moving) {
+                drawParticle(ctx, p, progress);
             }
 
-            if (elapsed >= DURATION + PARTICLE_TIME) {
-
+            if (pending.length === 0) {
                 stopAnimation();
-
-                // Posicionamento definitivo.
-                ctx.fillStyle = "#000";
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-                for (const p of particles) {
-                    drawParticle(p, 1);
-                }
-
-
                 return;
             }
         }
