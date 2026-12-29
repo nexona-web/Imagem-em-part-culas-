@@ -1,0 +1,469 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle Portrait</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #000;
+    color: white;
+    font-family: Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+header {
+    width: 100%;
+    padding: 24px;
+    text-align: center;
+}
+
+header h1 {
+    font-size: 22px;
+    letter-spacing: 4px;
+    font-weight: 400;
+}
+
+header span {
+    color: #aaa;
+}
+
+header p {
+    color: #666;
+    font-size: 12px;
+    margin-top: 9px;
+}
+
+.container {
+    width: 100%;
+    max-width: 850px;
+    padding: 15px;
+}
+
+.screen {
+    width: 100%;
+    min-height: 350px;
+    background: #000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    position: relative;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.placeholder {
+    position: absolute;
+    text-align: center;
+    color: #555;
+    pointer-events: none;
+    padding: 20px;
+}
+
+.placeholder h2 {
+    font-size: 17px;
+    font-weight: 400;
+    margin-bottom: 10px;
+}
+
+.placeholder p {
+    font-size: 12px;
+}
+
+.actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+.file-label,
+button {
+    width: 100%;
+    padding: 16px;
+    border-radius: 5px;
+    text-align: center;
+    font-size: 14px;
+    cursor: pointer;
+    border: 1px solid #333;
+}
+
+.file-label {
+    background: #111;
+    color: #ddd;
+}
+
+.file-label input {
+    display: none;
+}
+
+button {
+    background: #eee;
+    color: #080808;
+    font-weight: bold;
+    border: none;
+}
+
+button:disabled {
+    opacity: .35;
+    cursor: not-allowed;
+}
+
+.status {
+    color: #555;
+    font-size: 11px;
+    text-align: center;
+    margin-top: 16px;
+}
+
+@media (min-width: 600px) {
+    .container {
+        padding: 25px;
+    }
+
+    .screen {
+        border: 1px solid #191919;
+    }
+
+    .actions {
+        flex-direction: row;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>PARTICLE <span>PORTRAIT</span></h1>
+    <p>Transformando imagens em arte matemática.</p>
+</header>
+
+<main class="container">
+
+    <div class="screen">
+
+        <canvas id="canvas"></canvas>
+
+        <div class="placeholder" id="placeholder">
+            <h2>Sua imagem aparecerá aqui</h2>
+            <p>Selecione uma fotografia para começar.</p>
+        </div>
+
+    </div>
+
+    <div class="actions">
+
+        <label class="file-label">
+            ESCOLHER IMAGEM
+            <input type="file" id="file" accept="image/*">
+        </label>
+
+        <button id="start" disabled>
+            INICIAR ANIMAÇÃO
+        </button>
+
+    </div>
+
+    <div class="status" id="status">
+        AGUARDANDO IMAGEM
+    </div>
+
+</main>
+
+<script>
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d", { alpha: false });
+
+const fileInput = document.getElementById("file");
+const startButton = document.getElementById("start");
+const placeholder = document.getElementById("placeholder");
+const statusText = document.getElementById("status");
+
+let image = null;
+let particles = [];
+let running = false;
+let animationFrame = null;
+
+const FPS = 60;
+const FRAME_TIME = 1000 / FPS;
+
+// TEMPO TOTAL DE CONSTRUÇÃO
+const DURATION = 2500;
+
+// Tempo de movimento de cada partícula
+const PARTICLE_TIME = 450;
+
+const MAX_WIDTH = 640;
+const MAX_HEIGHT = 850;
+const STEP = 2;
+
+
+// CARREGAR IMAGEM
+function loadImage(file) {
+
+    if (!file || !file.type.startsWith("image/")) return;
+
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+
+        stopAnimation();
+
+        image = img;
+
+        const ratio = Math.min(
+            MAX_WIDTH / img.width,
+            MAX_HEIGHT / img.height,
+            1
+        );
+
+        canvas.width = Math.round(img.width * ratio);
+        canvas.height = Math.round(img.height * ratio);
+
+        placeholder.style.display = "none";
+
+        createParticles();
+
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        startButton.disabled = false;
+        statusText.textContent = "IMAGEM CARREGADA";
+
+        URL.revokeObjectURL(url);
+    };
+
+    img.onerror = () => {
+        URL.revokeObjectURL(url);
+        alert("Não foi possível carregar a imagem.");
+    };
+
+    img.src = url;
+}
+
+fileInput.addEventListener("change", event => {
+    loadImage(event.target.files[0]);
+});
+
+
+// CRIAR PARTÍCULAS
+function createParticles() {
+
+    const temp = document.createElement("canvas");
+
+    temp.width = canvas.width;
+    temp.height = canvas.height;
+
+    const tempCtx = temp.getContext("2d", {
+        willReadFrequently: true
+    });
+
+    tempCtx.drawImage(
+        image,
+        0, 0,
+        canvas.width,
+        canvas.height
+    );
+
+    const pixels = tempCtx.getImageData(
+        0, 0,
+        canvas.width,
+        canvas.height
+    ).data;
+
+    particles = [];
+
+    for (let y = 0; y < canvas.height; y += STEP) {
+
+        for (let x = 0; x < canvas.width; x += STEP) {
+
+            const index = (y * canvas.width + x) * 4;
+
+            const r = pixels[index];
+            const g = pixels[index + 1];
+            const b = pixels[index + 2];
+
+            const brightness =
+                0.299 * r +
+                0.587 * g +
+                0.114 * b;
+
+            if (brightness < 17) continue;
+
+            const tone = Math.max(
+                0,
+                Math.min(255, (brightness - 18) * 1.12)
+            );
+
+            const variation = Math.random();
+
+            particles.push({
+
+                targetX: x,
+                targetY: y,
+
+                // Movimento da esquerda para a direita.
+                startX: x - 70 - Math.random() * 90,
+
+                startY: y + (Math.random() - 0.5) * 65,
+
+                tone: tone,
+
+                length: 1.5 + variation * 1.7,
+                thickness: 0.55 + variation * 0.65,
+
+                angle: (Math.random() - 0.5) * 0.9,
+
+                opacity: 0.65 + variation * 0.35,
+
+                noise: (Math.random() - 0.5) * 12,
+
+                // Construção da direita para a esquerda.
+                delay: (1 - x / canvas.width) * DURATION
+            });
+        }
+    }
+}
+
+
+// PARAR ANIMAÇÃO
+function stopAnimation() {
+
+    running = false;
+
+    if (animationFrame !== null) {
+        cancelAnimationFrame(animationFrame);
+        animationFrame = null;
+    }
+}
+
+
+// DESENHAR PARTÍCULA
+function drawParticle(p, progress) {
+
+    const eased = 1 - Math.pow(1 - progress, 3);
+
+    const x = p.startX +
+        (p.targetX - p.startX) * eased;
+
+    const y = p.startY +
+        (p.targetY - p.startY) * eased;
+
+    const shade = Math.max(
+        0,
+        Math.min(255, p.tone + p.noise)
+    );
+
+    const value = Math.round(shade);
+
+    ctx.strokeStyle =
+        `rgba(${value},${value - Math.round(value * 0.025)},${value - Math.round(value * 0.07)},${p.opacity})`;
+
+    ctx.lineWidth = p.thickness;
+    ctx.lineCap = "round";
+
+    const x1 = x - Math.cos(p.angle) * p.length / 2;
+    const y1 = y - Math.sin(p.angle) * p.length / 2;
+
+    const x2 = x + Math.cos(p.angle) * p.length / 2;
+    const y2 = y + Math.sin(p.angle) * p.length / 2;
+
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+}
+
+
+// ANIMAÇÃO PRINCIPAL
+function animate() {
+
+    if (!image || running) return;
+
+    createParticles();
+
+    running = true;
+    startButton.disabled = true;
+
+    statusText.textContent = "CONSTRUINDO IMAGEM...";
+
+    const startTime = performance.now();
+    let lastFrame = 0;
+
+    function loop(now) {
+
+        if (!running) return;
+
+        if (now - lastFrame >= FRAME_TIME) {
+
+            lastFrame = now;
+
+            const elapsed = now - startTime;
+
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (const p of particles) {
+
+                const localTime = elapsed - p.delay;
+
+                if (localTime < 0) continue;
+
+                const progress = Math.min(
+                    1,
+                    localTime / PARTICLE_TIME
+                );
+
+                drawParticle(p, progress);
+            }
+
+            if (elapsed >= DURATION + PARTICLE_TIME) {
+
+                stopAnimation();
+
+                // Posicionamento definitivo.
+                ctx.fillStyle = "#000";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                for (const p of particles) {
+                    drawParticle(p, 1);
+                }
+
+                startButton.disabled = false;
+                statusText.textContent = "IMAGEM CONCLUÍDA";
+
+                return;
+            }
+        }
+
+        animationFrame = requestAnimationFrame(loop);
+    }
+
+    animationFrame = requestAnimationFrame(loop);
+}
+
+startButton.addEventListener("click", animate);
+
+</script>
+
+</body>
+</html>
